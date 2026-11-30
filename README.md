@@ -317,7 +317,26 @@ node --test tests/test_version_selector.js
 ```
 
 The selector tests require Node.js 18 or newer. CI runs these tests and builds
-the versioned documentation on pull requests.
+the versioned documentation on authorized pull requests, uploading the generated
+site as the `versioned-api-documentation` artifact. For contributors outside the
+existing trust gate, a maintainer must add the `safe to test` label to authorize
+the full build.
+
+The **Documentation version configuration** check runs independently of that
+gate. It validates the candidate `api-docs/versions.json` with the base branch's
+standalone manifest validator in isolated Python, without importing candidate
+Python code. During the first rollout, if the base branch does not yet contain
+`scripts/docs_versions.py`, the check uses its legacy generator's tag-list
+validator and emits a notice. That fallback validates the tag list, not the
+new aliases/retirement/line-order rules; the authorized full build and its tests
+enforce the complete new schema in this PR. Once this change reaches the base,
+the independent check also enforces the full schema.
+
+The **Documentation checks**
+job fails unless both configuration validation and the full docs build succeed,
+including when the build is skipped. Configure branch protection or repository
+rules to require **Documentation checks** so skipped builds cannot satisfy the
+merge requirement.
 
 ## License
 
