@@ -231,7 +231,7 @@ tree and does not include a version selector or require GitHub authentication.
 #### Publishing
 
 `promote-docs.yml` reconciles published stable GitHub releases on release
-publication, manual dispatch, and hourly recovery. It verifies release metadata,
+publication or manual recovery dispatch. It verifies release metadata,
 updates retained lines only to higher patches, and adds newly released lines
 above the highest known active or retired line. It never backfills unselected
 historical lines or restores retired lines. Older maintenance releases cannot
@@ -242,18 +242,30 @@ The dependency-free Python updater writes **only `api-docs/versions.json` on
 file SHA; conflicts trigger a fresh manifest read and full release reconciliation,
 up to six attempts, without force pushes. Repeated runs make no empty commits.
 Promotion runs have no Actions concurrency group: pending concurrency runs are
-not a durable release queue. Full paginated reconciliation and hourly recovery
-also catch missed events or exhausted retries. Failed runs remain visible and
-can be rerun manually.
+not a durable release queue. Every run reconciles all release pages, so a later
+release or manual recovery can catch missed events or exhausted retries. Failed
+runs remain visible; there is no scheduled recovery.
 
 After a successful promotion workflow, `publish-docs.yml` explicitly rebuilds
 current `main` through `workflow_run`, even if promotion made no change; it does
-not rely on a bot push. Main pushes and manual publishing dispatches remain
-supported. A single workflow-wide Pages lock serializes build/deploy pairs.
+not rely on a bot push. Release-triggered promotion and its completion-driven
+deployment are the only automatic publishing path: main pushes do not publish,
+and neither publishing workflow has a schedule. CI validation on main pushes
+and pull requests is unchanged.
+
+For **recovery**, manually run **Promote API documentation versions** to reconcile
+all stable releases and then rebuild/deploy through its successful completion.
+For a **rebuild only**, manually run **Build and publish docs** to build/deploy
+the current manifest without changing it. After a human manifest/pruning PR or
+documentation-tooling change lands, use one of these manual options to publish
+it without waiting for another release.
+
+A single workflow-wide Pages lock serializes build/deploy pairs.
 Every admitted run checks out current `main`, rather than the triggering SHA,
 so replacing a pending run does not discard release updates. Deployment skips
-an artifact if `main` advanced during its build; the pending current-main run
-rebuilds it. Builds have read-only contents access and no App credentials;
+an artifact if `main` advanced during its build. A pending release/manual run
+can rebuild current main; otherwise manually rebuild after main settles.
+Builds have read-only contents access and no App credentials;
 only the deployment job has Pages and OIDC write permissions. No release
 workflow is triggered by manifest commits.
 
