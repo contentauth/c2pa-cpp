@@ -7405,7 +7405,7 @@ TEST_F(BuilderTest, AddIngredientAcceptsUnknownFormat) {
     auto builder = make_builder();
     const std::string json = R"({"title": "A.jpg", "relationship": "componentOf"})";
 
-    for (const std::string& format : {std::string("application/zip"), std::string("zzz")}) {
+    for (const std::string& format : {std::string("application/x-unknown"), std::string("zzz")}) {
         std::ifstream src(c2pa_test::get_fixture_path("A.jpg"), std::ios::binary);
         ASSERT_TRUE(src.is_open());
         EXPECT_NO_THROW({ builder.add_ingredient(json, format, src); }) << "format: " << format;
@@ -7466,7 +7466,7 @@ TEST_F(BuilderTest, SidecarSignAcceptsUnknownFormat) {
     // to be parsed or rewritten and any format is signable.
     auto signer = c2pa_test::create_test_signer();
 
-    for (const std::string& format : {std::string("application/zip"), std::string("zzz")}) {
+    for (const std::string& format : {std::string("application/x-unknown"), std::string("zzz")}) {
         auto builder = make_builder();
         builder.set_no_embed();
 
