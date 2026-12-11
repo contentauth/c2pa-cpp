@@ -15,11 +15,12 @@ contracts from both parts. Tests and examples follow application ownership rules
 | Integrate an application | [Integration](#integrate-into-an-application), [deployment](#deploy-an-application), and [integration checklist](#integration-checklist) |
 | Run repository examples | [Existing examples](#run-the-existing-examples) |
 | Read or validate an asset | [Concepts and validation](#concepts-and-validation), [reading](#read-an-asset), [ownership](#ownership-and-lifetimes), and [errors](#error-handling-checklist) |
+| Manage memory in an application | [Memory handling for library users](#memory-handling-for-library-users) and [ownership](#ownership-and-lifetimes) |
 | Configure or sign | [Configuration and signing](#configure-build-and-sign), [credentials and trust](#timestamping-trust-and-signing-credentials), and [ownership](#ownership-and-lifetimes) |
 | Work with provenance or archives | [Ingredients and archives](#ingredients-resources-actions-and-archives) and [ownership](#ownership-and-lifetimes) |
 | Add callbacks or cancellation | [Callbacks and threads](#callbacks-cancellation-and-threads) and [ownership](#ownership-and-lifetimes) |
 | Change library code | [Source of truth](#repository-and-source-of-truth), [change scope](#change-scope-and-conventions), [builds](#build-workflows), [tests](#tests-and-sanitizers), and relevant Part 1 contracts |
-| Change native resource handling | [Native boundary](#changing-the-native-boundary), [ownership](#ownership-and-lifetimes), and [tests](#tests-and-sanitizers) |
+| Change native resource handling | [Memory handling for library writers](#memory-handling-for-library-writers), [native boundary](#changing-the-native-boundary), [ownership](#ownership-and-lifetimes), and [tests](#tests-and-sanitizers) |
 | Debug local Rust changes | [Local checkout workflow](#debug-with-a-local-c2pa-rs-checkout) |
 | Add a public feature | [End-to-end feature workflow](#add-a-public-feature-end-to-end) and [feature checklist](#public-feature-checklist) |
 | Change documentation or tooling | [Documentation and examples](#documentation-and-examples) and relevant contracts |
@@ -66,6 +67,21 @@ contracts from both parts. Tests and examples follow application ownership rules
 - Configure trust in the verifying context; see
   [credentials and trust](#timestamping-trust-and-signing-credentials).
 
+### Memory handling for library users
+
+- Let wrapper destructors and standard containers release their owned memory.
+  Do not manually free native handles owned by wrappers or keep raw native
+  pointers beyond their owner's lifetime.
+- Prefer local objects for scoped cleanup. Use smart pointers when ownership
+  must extend beyond one scope; share context providers with readers and builders.
+- Keep borrowed storage alive: reader input streams until reader destruction,
+  explicit signers and signing streams throughout synchronous signing, and
+  callback targets until their native owner is destroyed.
+- Declare caller-owned streams before readers so readers are destroyed first.
+  Shared contexts do not keep streams or unrelated callback targets alive.
+- After moves or consuming-call failures, follow
+  [ownership and lifetimes](#ownership-and-lifetimes) before reusing an object.
+
 ### Ownership and lifetimes
 
 Use local variables and smart pointers for scoped cleanup. Wrapper destructors
@@ -73,7 +89,7 @@ free native resources; do not manually free wrapper-owned handles.
 
 | Object or operation | Contract |
 | --- | --- |
-| `Reader` and `Builder` context | Use `std::shared_ptr<IContextProvider>`, not deprecated interfaces. The wrapper retains the provider and its callbacks. |
+| `Reader` and `Builder` context | Use `std::shared_ptr<IContextProvider>`. The wrapper retains the provider and its callbacks. |
 | `Settings` passed to context construction | Borrowed by reference. Later edits do not reconfigure existing contexts; create a new context. |
 | Signer moved into a context | Treat it as transferred once registration begins, even if registration fails. A builder validity check before registration leaves it unchanged. |
 | Explicit `Signer&` in `Builder::sign` | Borrowed for the call, not transferred. |
@@ -293,6 +309,29 @@ library. Report checkout revision, selected build mode, and actual test results.
   formatting target. Report blocked commands, failures, available results, and
   verification gaps. Startup failures and skipped checks are not passes.
 
+### Memory handling for library writers
+
+- Give every owned native allocation exactly one owner and use its matching
+  deallocator. Borrowed handles must not be freed by the borrower.
+- Protect owned results during construction and conversion so exceptions also
+  release them. Reuse [native-result helpers](src/c2pa_internal.hpp) when their
+  allocation contracts match; do not add manual cleanup that frees a result twice.
+- Moves clear transferred handles in the source. For consuming native calls,
+  clear the consumed handle even on failure and install only a returned
+  replacement. Validation or stream preparation before consumption does not
+  transfer ownership; follow the specific native contract.
+- Free a reader's native handle before its retained stream adapters, and native
+  contexts/builders before progress-callback storage.
+- Custom providers adopting `ContextBuilder::release()` must retain both the
+  native builder and its callback owner, not only the raw handle.
+- Cover partial construction, transfer, and failure paths with focused named
+  tests. Run `make test` and, on supported platforms, `make test-san` for ownership
+  changes. Preserve build outputs first and run destructive targets serially;
+  see [tests and sanitizers](#tests-and-sanitizers).
+
+Read [native-boundary contracts](#changing-the-native-boundary) and
+[application lifetimes](#ownership-and-lifetimes) before changing resource handling.
+
 ### Changing the native boundary
 
 Read the selected native `c2pa.h` declaration and ownership contract; verify the
@@ -315,15 +354,9 @@ without duplicating seek/read/write logic. Still check allocation failure and
 exception safety. Zero is not always failure; follow each native contract and
 preserve native diagnostics in `C2paException`.
 
-Ownership changes must preserve these invariants:
-
-- Free native handles exactly once, including partial-construction failures.
-- Clear transferred handles in moved-from objects.
-- Free a reader's native handle before its retained stream adapters.
-- Free native contexts/builders before progress-callback storage.
-- Custom providers adopting `ContextBuilder::release()` must retain both the
-  native builder and its callback owner, not only the raw handle.
-- Never unwind exceptions through the C interface.
+Follow [memory handling for library writers](#memory-handling-for-library-writers)
+for cleanup, transfers, and destruction order. Never unwind exceptions through
+the C interface.
 
 ### Add a public feature end to end
 
@@ -335,8 +368,8 @@ Ownership changes must preserve these invariants:
    Context-taking entry points must retain shared providers.
 4. Add focused success/failure tests to the existing suite; run them by name.
 5. Update topic documentation and affected examples.
-6. Run [required checks](#tests-and-sanitizers), review compatibility and
-   deprecation effects, and report blockers.
+6. Run [required checks](#tests-and-sanitizers), review compatibility effects,
+   and report blockers.
 
 #### Public feature checklist
 
@@ -344,7 +377,7 @@ Ownership changes must preserve these invariants:
 - [ ] Declaration, implementation, ownership, and failure contracts agree.
 - [ ] Named tests ran; required broader checks passed or blockers are reported.
 - [ ] Related documentation and examples match the public interface.
-- [ ] Compatibility and deprecation effects are reviewed; no unapproved version changes.
+- [ ] Compatibility effects are reviewed; no unapproved version changes.
 
 ### Documentation and examples
 
