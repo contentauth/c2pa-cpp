@@ -100,13 +100,17 @@ free native resources; do not manually free wrapper-owned handles.
 Do not operate on moved-from wrappers or keep raw native pointers past their
 owner's lifetime. Use `is_valid()` only on types that expose it.
 
-- `ContextBuilder::create_context()` consumes the native builder on success or
-  failure; use a new context builder afterward.
-- `Reader::with_fragment` rejects a blank format without consuming the reader.
-  A native failure after consumption requires a new reader.
-- A native failure in `Builder::with_archive` leaves the builder unusable; use a
-  new builder. Stream preparation errors before a consuming call leave the
-  native handle unchanged.
+Use the operation's failure state to decide whether retry is safe:
+
+| Operation and outcome | Ownership state | Retry action |
+| --- | --- | --- |
+| `ContextBuilder::create_context()` succeeds or fails | Native builder consumed | Use a new context builder for another call. |
+| `Reader::with_fragment` rejects a blank format | Reader not consumed | Correct the format and reuse the reader. |
+| `Reader::with_fragment` fails after native consumption | Reader consumed | Construct a new reader. |
+| `Builder::with_archive` fails during native loading | Builder unusable | Construct a new builder. |
+| Stream preparation fails before a consuming native call | Native handle unchanged | Correct the stream problem; the wrapper handle can be reused. |
+| Context-builder validity check fails before signer registration | Signer not transferred | Signer can be reused. |
+| Signer registration begins, then succeeds or fails | Signer transferred | Do not reuse or manually reclaim the signer. |
 
 ### Read an asset
 
@@ -288,6 +292,12 @@ it expects Cargo outputs in the checkout's `target/release`. Do not redirect
 
 Check external shared-library search-path overrides if tests load another native
 library. Report checkout revision, selected build mode, and actual test results.
+
+Dedicated-directory tests verify the selected local Rust build. If the task also
+changes the C++ wrapper, they do not replace the required
+[wrapper checks](#tests-and-sanitizers). Preserve needed local-build outputs before
+running those destructive targets separately, and report the native mode used
+for each set of results.
 
 ### Tests and sanitizers
 
