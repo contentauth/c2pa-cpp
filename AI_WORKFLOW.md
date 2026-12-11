@@ -4,13 +4,30 @@ The C++ wrapper calls the native C interface supplied by c2pa-rs. Use this guide
 for application integration and repository changes; check current declarations,
 implementations, and tests before relying on behavior.
 
-- Applications and integrations: read Part 1.
-- Library behavior or native ownership changes: read both parts.
-- Documentation, tests, and tooling: read Part 2 and the relevant Part 1 contracts.
+## Read first
+
+Read the sections for your task and the linked contracts, not necessarily the
+whole guide. Library behavior and native ownership changes require the relevant
+contracts from both parts. Tests and examples follow application ownership rules.
+
+| Task | Read |
+| --- | --- |
+| Integrate an application | [Integration](#integrate-into-an-application), [deployment](#deploy-an-application), and [integration checklist](#integration-checklist) |
+| Run repository examples | [Existing examples](#run-the-existing-examples) |
+| Read or validate an asset | [Concepts and validation](#concepts-and-validation), [reading](#read-an-asset), [ownership](#ownership-and-lifetimes), and [errors](#error-handling-checklist) |
+| Configure or sign | [Configuration and signing](#configure-build-and-sign), [credentials and trust](#timestamping-trust-and-signing-credentials), and [ownership](#ownership-and-lifetimes) |
+| Work with provenance or archives | [Ingredients and archives](#ingredients-resources-actions-and-archives) and [ownership](#ownership-and-lifetimes) |
+| Add callbacks or cancellation | [Callbacks and threads](#callbacks-cancellation-and-threads) and [ownership](#ownership-and-lifetimes) |
+| Change library code | [Source of truth](#repository-and-source-of-truth), [change scope](#change-scope-and-conventions), [builds](#build-workflows), [tests](#tests-and-sanitizers), and relevant Part 1 contracts |
+| Change native resource handling | [Native boundary](#changing-the-native-boundary), [ownership](#ownership-and-lifetimes), and [tests](#tests-and-sanitizers) |
+| Debug local Rust changes | [Local checkout workflow](#debug-with-a-local-c2pa-rs-checkout) |
+| Add a public feature | [End-to-end feature workflow](#add-a-public-feature-end-to-end) and [feature checklist](#public-feature-checklist) |
+| Change documentation or tooling | [Documentation and examples](#documentation-and-examples) and relevant contracts |
+| Finish a contribution | [Final checklist](#final-checklist) |
 
 ## Part 1: Using the library
 
-### Integrate and deploy
+### Integrate into an application
 
 - Require C++17 and CMake 3.27 or newer. Follow the
   [integration example](README.md#using-c2pa_cpp), pin `GIT_TAG` to a selected
@@ -21,14 +38,21 @@ implementations, and tests before relying on behavior.
 - Wrapper and native `c2pa_c` versions are separate; both are specified in
   [CMakeLists.txt](CMakeLists.txt). Use the pinned prebuilt native library unless
   asked to build local Rust sources.
+
+### Deploy an application
+
 - Deploy both shared libraries. Linking successfully does not prove runtime
   library discovery works; test the deployed executable with a signed asset.
   Repository test-library copying is not an installer. Check
   [deployment notes](ci-cd/amalgam-build.md) against current CMake targets.
+
+### Run the existing examples
+
 - Run `make examples` from the repository root for complete
   [example applications](examples/).
+- For new or changed examples, follow [documentation and examples](#documentation-and-examples).
 
-### Reading, validation, and errors
+### Concepts and validation
 
 - A manifest describes provenance and a signature. A manifest store contains
   manifests; `active_manifest` identifies the active one, not necessarily an
@@ -37,17 +61,10 @@ implementations, and tests before relying on behavior.
   `validation_state` and diagnostics, then apply an explicit acceptance policy.
   `Valid` is not `Trusted`; configured trust anchors affect the result. Never
   disable verification or trust checks to make production input acceptable.
-- For expected unsigned input, use `Reader::from_asset`: a missing manifest
-  returns an empty `std::optional<Reader>`; other errors propagate. Do not turn
-  every exception into "unsigned."
-- Ordinary input streams must be binary, seekable, and alive until reader
-  destruction. A file-path reader owns its input stream.
-- A reading format is a hint, not an allowlist: detected content can override it.
-  Omitting the format requests content detection. Signing needs an explicit
-  output format or an output path with an extension.
-- Catch `c2pa::C2paException` and preserve `what()`. Also handle file and
-  standard-library exceptions at the application boundary. Distinguish missing,
-  invalid, unsupported, and unreadable input; never hide errors behind success.
+- A `Builder` is an unsigned working store; an archive is not a signed asset.
+  Resources are referenced binary content, not ingredients.
+- Configure trust in the verifying context; see
+  [credentials and trust](#timestamping-trust-and-signing-credentials).
 
 ### Ownership and lifetimes
 
@@ -75,9 +92,26 @@ owner's lifetime. Use `is_valid()` only on types that expose it.
   new builder. Stream preparation errors before a consuming call leave the
   native handle unchanged.
 
-### Configuration and signing
+### Read an asset
+
+- Construct `Reader` with a shared context provider. For expected unsigned input,
+  use `Reader::from_asset`: a missing manifest returns an empty
+  `std::optional<Reader>`; other errors propagate. Do not turn every exception
+  into "unsigned."
+- Ordinary input streams must be binary, seekable, and alive until reader
+  destruction. A file-path reader owns its input stream.
+- A reading format is a hint, not an allowlist: detected content can override it.
+  Omitting the format requests content detection.
+- `Reader::json()` returns the manifest store; obtaining it does not establish
+  trust. Apply [validation policy](#concepts-and-validation) and follow
+  [ownership](#ownership-and-lifetimes) and [error handling](#error-handling-checklist).
+- See the [usage walkthrough](docs/usage.md) for reading and resource extraction.
+
+### Configure, build, and sign
 
 - Share a context among readers and builders with the same configuration.
+  Construct them with `std::shared_ptr<IContextProvider>` and follow
+  [ownership and lifetimes](#ownership-and-lifetimes).
   `Settings::set` takes serialized values: `"false"` is a boolean;
   `"\"text\""` is a string.
 - Prefer one builder per output. `Builder` is an unsigned working store;
@@ -87,11 +121,20 @@ owner's lifetime. Use `is_valid()` only on types that expose it.
 - Use distinct source and destination paths: signing can truncate the destination.
   Give the destination a directory component, such as `output/signed.jpg`, and an
   extension matching the container.
+- Signing needs an explicit output format or an output path with an extension.
+  Follow [credential policy](#timestamping-trust-and-signing-credentials) and
+  [error handling](#error-handling-checklist). See
+  [configuration and signing overloads](docs/context-settings.md).
+
+### Timestamping, trust, and signing credentials
+
 - Timestamping belongs to signer configuration; verification trust belongs to the
   verifying context. Keep verification, trust, network, and timestamp policies
   explicit.
 - Fixture keys are for tests only. Never put production keys in source, logs, or
   examples; use protected signing services or callback-based signers.
+- Read [signer settings](docs/context-settings.md#signer-settings) and
+  [trust configuration](docs/context-settings.md#trust-configuration).
 
 ### Ingredients, resources, actions, and archives
 
@@ -107,6 +150,9 @@ owner's lifetime. Use `is_valid()` only on types that expose it.
 - Prefer `Builder::sign` over manual embedding. The
   [embeddable workflow](docs/embeddable-api.md) makes the application responsible
   for placeholder placement, hashing, signing, and patching.
+- Follow [archive failure and ownership rules](#ownership-and-lifetimes). See
+  [working stores](docs/working-stores.md) and
+  [selective manifests](docs/selective-manifests.md) before rebuilding provenance.
 
 ### Callbacks, cancellation, and threads
 
@@ -122,6 +168,30 @@ record failure details outside the callback if needed.
 `Context::cancel()` supports cancellation from another thread. Keep the context
 alive until both the operation and cancellation finish. Never move or destroy an
 object while another thread uses it.
+
+See [ownership and lifetimes](#ownership-and-lifetimes) and
+[progress and cancellation](docs/context-settings.md#progress-callbacks-and-cancellation).
+
+### Error-handling checklist
+
+- Catch `c2pa::C2paException` and preserve `what()`. Also handle file and
+  standard-library exceptions at the application boundary.
+- Distinguish missing, invalid, unsupported, and unreadable input; never hide
+  errors behind success. Only a missing manifest from `Reader::from_asset`
+  becomes an empty optional.
+- Inspect [validation state and diagnostics](#concepts-and-validation) before
+  accepting an asset.
+- After consuming-operation failures, follow the operation-specific
+  [ownership rules](#ownership-and-lifetimes), rather than retrying an invalid wrapper.
+
+### Integration checklist
+
+- [ ] Pin the dependency, select C++17 on the application target, and link `c2pa_cpp`.
+- [ ] Package both shared libraries and test the deployed executable with a signed asset.
+- [ ] Keep shared contexts, caller-owned streams, and callback state alive as required.
+- [ ] Configure credentials, trust, timestamps, network access, and acceptance policy.
+- [ ] Exercise missing-manifest, unreadable-input, and signing-failure handling.
+- [ ] Use distinct signing paths.
 
 ### Detailed usage
 
@@ -141,6 +211,8 @@ Start with the [repository map](AGENTS.md#repository-map), public declarations,
 matching implementation, and existing tests. Edit implementation parts and
 helpers in `src/`, never generated `build/<configuration>/src/c2pa.cpp`.
 Register new parts in `C2PA_CPP_PARTS` in [src/CMakeLists.txt](src/CMakeLists.txt).
+
+### Change scope and conventions
 
 Reuse vocabulary and helpers; avoid unrelated refactors. Do not change
 `project(... VERSION ...)` or `C2PA_VERSION` without agreement that a release or
@@ -253,13 +325,26 @@ Ownership changes must preserve these invariants:
   native builder and its callback owner, not only the raw handle.
 - Never unwind exceptions through the C interface.
 
-### Public features
+### Add a public feature end to end
 
-Verify native availability and existing helpers; then update the public
-declaration/reference comments, matching implementation, focused success/failure
-tests, topic documentation, and affected examples. Context-taking entry points
-must retain shared providers. Run named tests and required broader checks; review
-compatibility and deprecation effects. Report blockers rather than claiming success.
+1. Verify availability in the pinned native release and look for existing wrappers
+   and helpers.
+2. Update public declarations and reference comments in
+   [include/c2pa.hpp](include/c2pa.hpp), then the matching implementation part.
+3. Cover ownership and failure paths using [native-boundary rules](#changing-the-native-boundary).
+   Context-taking entry points must retain shared providers.
+4. Add focused success/failure tests to the existing suite; run them by name.
+5. Update topic documentation and affected examples.
+6. Run [required checks](#tests-and-sanitizers), review compatibility and
+   deprecation effects, and report blockers.
+
+#### Public feature checklist
+
+- [ ] Native availability and helper reuse are verified.
+- [ ] Declaration, implementation, ownership, and failure contracts agree.
+- [ ] Named tests ran; required broader checks passed or blockers are reported.
+- [ ] Related documentation and examples match the public interface.
+- [ ] Compatibility and deprecation effects are reviewed; no unapproved version changes.
 
 ### Documentation and examples
 
@@ -271,3 +356,12 @@ With Doxygen installed, `make docs` builds working-tree reference documentation
 at `api-docs/_build/html/index.html`. The versioned site uses published release
 sources, not local interface edits. See
 [documentation workflows](README.md#building-api-documentation).
+
+### Final checklist
+
+- [ ] Changes are in source inputs, not generated files.
+- [ ] Native handles, contexts, streams, and callbacks have explicit owners.
+- [ ] Failures preserve diagnostics and do not claim success.
+- [ ] Task-specific checks ran; skipped or blocked checks are reported.
+- [ ] Related declarations, documentation, and examples agree.
+- [ ] No production credentials, unrelated refactors, or unapproved version changes.
