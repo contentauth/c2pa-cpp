@@ -96,7 +96,8 @@ free native resources; do not manually free wrapper-owned handles.
 | Explicit `Signer&` in `Builder::sign` | Borrowed for the call, not transferred. |
 | Caller-owned reader stream | Declare it before the reader so the reader dies first. Shared context ownership does not keep the stream alive. |
 | Synchronous signing streams | Keep them alive for the call. The preferred stream overload needs readable and writable output. |
-| Custom provider and callback state | Keep callback storage alive until native context destruction. Provider ownership does not retain unrelated raw-pointer targets. |
+| Custom provider and context progress-callback state | Keep progress-callback storage alive until its native context or builder is freed. Provider ownership does not retain unrelated raw-pointer targets. |
+| Other retained native callbacks | Keep callback targets alive until the retaining native owner is released and callback activity has finished. Do not assume the context is that owner. |
 
 Do not operate on moved-from wrappers or keep raw native pointers past their
 owner's lifetime. Use `is_valid()` only on types that expose it.
@@ -180,6 +181,11 @@ Use the operation's failure state to decide whether retry is safe:
 Shared ownership keeps objects alive; it does not synchronize access. Use separate
 readers, builders, and streams for independent operations. Coordinate shared
 mutable application and callback state.
+
+For each retained callback, identify its retaining native owner and follow that
+function's lifetime contract. Keep callback targets alive until that owner is
+released and callback activity has finished; context lifetime alone is not a
+general guarantee for callbacks retained by other native objects.
 
 Use `ContextBuilder::with_progress_callback` and retain the context through shared
 ownership. Keep callbacks short; avoid reentrant operations on participating
@@ -333,6 +339,9 @@ for each set of results.
   transfer ownership; follow the specific native contract.
 - Free a reader's native handle before its retained stream adapters, and native
   contexts/builders before progress-callback storage.
+- For other retained callbacks, preserve target storage through the retaining
+  native owner's release and completion of callback activity. Document that
+  owner explicitly; do not substitute a generic context-lifetime rule.
 - Custom providers adopting `ContextBuilder::release()` must retain both the
   native builder and its callback owner, not only the raw handle.
 - Cover partial construction, transfer, and failure paths with focused named
@@ -383,8 +392,9 @@ the C interface.
   result/stream helpers for conversion, cleanup, and error translation. Preserve
   native diagnostics in `C2paException`; never turn native failures into success.
 - [ ] Keep borrowed arguments and callback state alive for the native contract's
-  required duration. Callback trampolines must contain C++ exceptions and return
-  the documented native failure indication. Follow
+  required duration. Identify which native owner retains each callback and when
+  callback activity ends. Callback trampolines must contain C++ exceptions and
+  return the documented native failure indication. Follow
   [memory handling for library writers](#memory-handling-for-library-writers).
 - [ ] Add focused success and failure tests, including relevant transfer, conversion,
   and callback edges. Run named tests and
