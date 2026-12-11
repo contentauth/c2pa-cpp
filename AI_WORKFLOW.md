@@ -21,6 +21,7 @@ contracts from both parts. Tests and examples follow application ownership rules
 | Add callbacks or cancellation | [Callbacks and threads](#callbacks-cancellation-and-threads) and [ownership](#ownership-and-lifetimes) |
 | Change library code | [Source of truth](#repository-and-source-of-truth), [change scope](#change-scope-and-conventions), [builds](#build-workflows), [tests](#tests-and-sanitizers), and relevant Part 1 contracts |
 | Change native resource handling | [Memory handling for library writers](#memory-handling-for-library-writers), [native boundary](#changing-the-native-boundary), [ownership](#ownership-and-lifetimes), and [tests](#tests-and-sanitizers) |
+| Write a binding to a native C function | [Binding workflow](#writing-bindings-for-the-c-foreign-function-interface), [native contracts](#changing-the-native-boundary), and [memory handling](#memory-handling-for-library-writers) |
 | Debug local Rust changes | [Local checkout workflow](#debug-with-a-local-c2pa-rs-checkout) |
 | Add a public feature | [End-to-end feature workflow](#add-a-public-feature-end-to-end) and [feature checklist](#public-feature-checklist) |
 | Change documentation or tooling | [Documentation and examples](#documentation-and-examples) and relevant contracts |
@@ -367,6 +368,28 @@ preserve native diagnostics in `C2paException`.
 Follow [memory handling for library writers](#memory-handling-for-library-writers)
 for cleanup, transfers, and destruction order. Never unwind exceptions through
 the C interface.
+
+### Writing bindings for the C foreign function interface
+
+- [ ] Inspect the selected `c2pa.h` function and existing wrappers. Confirm the pinned
+  native release provides the symbol; do not infer its contract from its name.
+- [ ] Match native parameter types, callback signatures, length units, and return
+  conventions. Check signed lengths and narrowing conversions; distinguish text
+  from binary buffers and follow the native encoding contract.
+- [ ] Define the C++ declaration and its ownership/error comments in
+  [include/c2pa.hpp](include/c2pa.hpp). Implement it in the matching `src/` part,
+  not generated output. Context-taking entry points retain shared providers.
+- [ ] Use the [native-contract table](#changing-the-native-boundary) and existing
+  result/stream helpers for conversion, cleanup, and error translation. Preserve
+  native diagnostics in `C2paException`; never turn native failures into success.
+- [ ] Keep borrowed arguments and callback state alive for the native contract's
+  required duration. Callback trampolines must contain C++ exceptions and return
+  the documented native failure indication. Follow
+  [memory handling for library writers](#memory-handling-for-library-writers).
+- [ ] Add focused success and failure tests, including relevant transfer, conversion,
+  and callback edges. Run named tests and
+  [required wrapper checks](#tests-and-sanitizers); finish the
+  [public-feature workflow](#add-a-public-feature-end-to-end) when exposing new behavior.
 
 ### Add a public feature end to end
 
