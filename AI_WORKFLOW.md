@@ -280,7 +280,7 @@ Use only when requested; otherwise use prebuilt libraries.
 
    CMake does not track Rust source changes. Do not substitute `make test`: it
    deletes all of `build/` and tests a different configuration.
-4. Return to prebuilt mode in a separate directory with
+4. If returning to prebuilt libraries, configure a separate directory with
    `-DC2PA_BUILD_FROM_SOURCE=OFF`, then build and test that directory.
 
 The native build invokes Cargo for `c2pa-c-ffi` in release mode, disables default
