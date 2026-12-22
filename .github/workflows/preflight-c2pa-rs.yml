@@ -1,0 +1,71 @@
+name: c2pa-rs 0.93 preflight
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Source preflight (${{ matrix.os }})
+    if: |
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.author_association == 'COLLABORATOR' ||
+      github.event.pull_request.author_association == 'MEMBER' ||
+      contains(github.event.pull_request.labels.*.name, 'safe to test')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout pinned c2pa-rs 0.93.0-dev
+        uses: actions/checkout@v4
+        with:
+          repository: contentauth/c2pa-rs
+          ref: 29acc00234e300d548d87a2bd9405879ea80137d
+          path: build/upstream
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - name: Configure against upstream sources, not release binaries
+        run: >-
+          cmake -S . -B build/preflight -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DC2PA_BUILD_FROM_SOURCE=ON
+          -DC2PA_RS_PATH="${{ github.workspace }}/build/upstream"
+      - name: Build native library, generated header, wrappers and examples
+        run: cmake --build build/preflight --parallel 2
+      - name: Require actual 0.93 native library and header
+        run: |
+          python3 - <<'PY'
+          import ctypes
+          import platform
+          from pathlib import Path
+
+          native = Path("build/preflight/c2pa_rust_build")
+          suffix = "dylib" if platform.system() == "Darwin" else "so"
+          lib = ctypes.CDLL(str(native / f"libc2pa_c.{suffix}"))
+          lib.c2pa_version.restype = ctypes.c_void_p
+          lib.c2pa_free.argtypes = [ctypes.c_void_p]
+          lib.c2pa_free.restype = None
+          pointer = lib.c2pa_version()
+          if not pointer:
+              raise RuntimeError("c2pa_version returned NULL")
+          try:
+              version = ctypes.string_at(pointer).decode()
+          finally:
+              lib.c2pa_free(pointer)
+          print(version)
+          if "c2pa-c-ffi/0.93.0-dev" not in version:
+              raise RuntimeError(f"Unexpected native version: {version}")
+          if "// Version: 0.93.0-dev\n" not in (native / "c2pa.h").read_text():
+              raise RuntimeError("Unexpected generated header version")
+          PY
+      - name: Run C and C++ tests
+        run: ctest --test-dir build/preflight --output-on-failure

@@ -110,6 +110,39 @@ export DYLD_LIBRARY_PATH="$(pwd)/build/release/tests:$DYLD_LIBRARY_PATH"
 export LD_LIBRARY_PATH="$(pwd)/build/release/tests:$LD_LIBRARY_PATH"
 ```
 
+### Preflighting c2pa-rs 0.93
+
+The source preflight workflow uses c2pa-rs `0.93.0-dev` at
+[`29acc00234e300d548d87a2bd9405879ea80137d`](https://github.com/contentauth/c2pa-rs/commit/29acc00234e300d548d87a2bd9405879ea80137d),
+including its generated C header. The normal prebuilt dependency remains `0.92.9`
+until 0.93 release archives are published and verified.
+
+To reproduce with Git, CMake, Ninja, and rustup installed:
+
+```sh
+git clone https://github.com/contentauth/c2pa-rs.git build/upstream
+git -C build/upstream checkout --detach 29acc00234e300d548d87a2bd9405879ea80137d
+cmake -S . -B build/preflight -G Ninja \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DC2PA_BUILD_FROM_SOURCE=ON \
+  -DC2PA_RS_PATH="$PWD/build/upstream"
+cmake --build build/preflight --parallel 2
+ctest --test-dir build/preflight --output-on-failure
+```
+
+The upstream checkout selects Rust 1.100.0 through its `rust-toolchain.toml`.
+Use a fresh CMake build directory after changing the upstream revision: the
+existing source-build rule does not track Rust source changes. Also leave
+`CARGO_TARGET_DIR` unset, since that rule expects upstream artifacts in
+`build/upstream/target/release`.
+
+The workflow checks both the loaded native version and generated header before
+running the C and C++ suites on Linux and macOS. Some signing tests contact a
+public timestamp service and require working network access. The upstream
+repository does not commit a Cargo lockfile, so this source pin does not pin
+transitive dependency resolution. Windows, release archive packaging, and
+Emscripten still require release-candidate validation.
+
 ### Building the Emscripten/WebAssembly example
 
 The [`examples/emscripten_example.cpp`](https://github.com/contentauth/c2pa-cpp/blob/main/examples/emscripten_example.cpp) file demonstrates using the c2pa C++ library compiled to WebAssembly via Emscripten. It includes reading manifests from files, streams, and using a custom HTTP resolver with `emscripten_fetch`.
